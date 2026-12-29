@@ -1,110 +1,137 @@
-
-import pyttsx3 #pip install pyttsx3
-import speech_recognition as sr #pip install speechRecognition
 import datetime
-import wikipedia #pip install wikipedia
-import webbrowser
 import os
 import smtplib
+import webbrowser
+from email.message import EmailMessage
+from pathlib import Path
 
-engine = pyttsx3.init('sapi5')
-voices = engine.getProperty('voices')
-# print(voices[0].id)
-engine.setProperty('voice', voices[0].id)
+import pyttsx3
+import speech_recognition as sr
+import wikipedia
+from dotenv import load_dotenv
+
+# Personal settings live in a .env file next to this script, which Git ignores
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+WEBSITES = {
+    "open youtube": "https://www.youtube.com",
+    "open google": "https://www.google.com",
+    "open stackoverflow": "https://stackoverflow.com",
+    "open stack overflow": "https://stackoverflow.com",
+}
+
+engine = pyttsx3.init()
 
 
-def speak(audio):
-    engine.say(audio)
+def speak(text):
+    print(text)
+    engine.say(text)
     engine.runAndWait()
 
 
-def wishMe():
-    hour = int(datetime.datetime.now().hour)
-    if hour>=0 and hour<12:
-        speak("good morning!")
-
-    elif hour>=12 and hour<18:
-        speak("good Afternoon!")   
-
+def wish_me():
+    hour = datetime.datetime.now().hour
+    if hour < 12:
+        speak("Good morning!")
+    elif hour < 18:
+        speak("Good afternoon!")
     else:
-        speak("good Evening!")  
+        speak("Good evening!")
+    speak("I am Steve")
 
-    speak("I am Steve ")       
 
-def takeCommand():
-    #It takes microphone input from the user and returns string output
-
-    r = sr.Recognizer()
+def take_command():
+    """Listen to the microphone and return what was said in lower case."""
+    recognizer = sr.Recognizer()
+    recognizer.pause_threshold = 1
     with sr.Microphone() as source:
         print("Listening...")
-        r.pause_threshold = 1
-        audio = r.listen(source)
+        audio = recognizer.listen(source)
 
     try:
-        print("Recognizing...")    
-        query = r.recognize_google(audio, language='en-in')
-        print(f"User said: {query}\n")
+        print("Recognizing...")
+        query = recognizer.recognize_google(audio, language="en-in")
+    except sr.UnknownValueError:
+        speak("I did not get you. Could you please repeat that?")
+        return ""
+    except sr.RequestError:
+        speak("I could not reach the speech service")
+        return ""
+    print(f"User said: {query}")
+    return query.lower()
 
-    except Exception as e:
-        # print(e)    
-        print("could you please repeat yourself , I did not get you")  
-        return "None"
-    return query
 
-def sendEmail(to, content):
-    server = smtplib.SMTP('smtp.gmail.com', 587)
-    server.ehlo()
-    server.starttls()
-    server.login('gefocov590@tagbert.com', 'your-password')
-    server.sendmail('gefocov590@tagbert.com', to, content)
-    server.close()
+def send_email(content):
+    sender = os.environ["EMAIL_ADDRESS"]
+    message = EmailMessage()
+    message["From"] = sender
+    message["To"] = os.environ["EMAIL_TO"]
+    message["Subject"] = "Message from Steve"
+    message.set_content(content)
+
+    with smtplib.SMTP("smtp.gmail.com", 587) as server:
+        server.starttls()
+        server.login(sender, os.environ["EMAIL_APP_PASSWORD"])
+        server.send_message(message)
+
+
+def search_wikipedia(query):
+    topic = query.replace("wikipedia", "").strip()
+    speak("Searching Wikipedia")
+    try:
+        speak("According to Wikipedia, " + wikipedia.summary(topic, sentences=2))
+    except wikipedia.exceptions.WikipediaException:
+        speak("I could not find one clear answer for that")
+
+
+def play_music():
+    folder = os.environ.get("MUSIC_DIR", "")
+    songs = sorted(Path(folder).glob("*.mp3")) if folder else []
+    if songs:
+        os.startfile(songs[0])
+    else:
+        speak("I could not find any songs")
+
+
+def email_by_voice():
+    speak("What should I say?")
+    content = take_command()
+    if not content:
+        return
+    speak(f"You said: {content}. Should I send it?")
+    if "yes" not in take_command().split():
+        speak("I did not send it")
+        return
+    try:
+        send_email(content)
+        speak("Email has been sent")
+    except (KeyError, OSError, smtplib.SMTPException) as error:
+        print(repr(error))
+        speak("I was not able to send the email")
+
+
+def handle(query):
+    """Run one command. Return False when it is time to stop."""
+    if query in ("stop", "exit", "quit", "goodbye"):
+        speak("Goodbye")
+        return False
+    if "wikipedia" in query:
+        search_wikipedia(query)
+    elif "play music" in query:
+        play_music()
+    elif "the time" in query:
+        speak(datetime.datetime.now().strftime("The time is %H:%M"))
+    elif "send email" in query or "send an email" in query:
+        email_by_voice()
+    else:
+        for phrase, url in WEBSITES.items():
+            if phrase in query:
+                webbrowser.open(url)
+                break
+    return True
+
 
 if __name__ == "__main__":
-    wishMe()
-    while True:
-    # if 1:
-        query = takeCommand().lower()
-
-        # Logic for executing tasks based on query
-        if 'wikipedia' in query:
-            speak('Searching Wikipedia...')
-            query = query.replace("wikipedia", "")
-            results = wikipedia.summary(query, sentences=2)
-            speak("According to Wikipedia")
-            print(results)
-            speak(results)
-
-        elif 'open youtube' in query:
-            webbrowser.open("youtube.com")
-
-        elif 'open google' in query:
-            webbrowser.open("google.com")
-
-        elif 'open stackoverflow' in query:
-            webbrowser.open("stackoverflow.com")   
-
-
-        elif 'play music' in query:
-            music_dir = 'D:\\Non Critical\\songs\\Favorite Songs2'
-            songs = os.listdir(music_dir)
-            print(songs)    
-            os.startfile(os.path.join(music_dir, songs[0]))
-
-        elif 'the time' in query:
-            strTime = datetime.datetime.now().strftime("%H:%M:%S")    
-            speak(f"Sir, the time is {strTime}")
-
-        elif 'open code' in query:
-            codePath = "Desktop\\Microsoft VS Code\\Code.exe"
-            os.startfile(codePath)
-
-        elif 'email to Jagati' in query:
-            try:
-                speak("What should I say?")
-                content = takeCommand()
-                to = "gefocov590@tagbert.com"    
-                sendEmail(to, content)
-                speak("Email has been sent!")
-            except Exception as e:
-                print(e)
-                speak("I am not able to send the Email , please try again ")    
+    wish_me()
+    while handle(take_command()):
+        pass
